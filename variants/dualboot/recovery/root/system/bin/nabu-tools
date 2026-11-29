@@ -1,0 +1,354 @@
+#!/system/bin/sh
+#
+# nabu-tools: Windows/Linux dual-boot helpers for OrangeFox on Xiaomi Pad 5.
+#
+# Non-interactive port of ArKT's V4 Mod Recovery GUI actions
+# (https://github.com/ArKT-7/twrp_device_xiaomi_nabu), driven by the
+# OrangeFox theme pages in /sbin/maintainer.xml.
+#
+# Usage: nabu-tools <command> [args]
+#   info                 publish partition state to the GUI (twrp xset nabu_*)
+#   plan <GB>            validate an OS partition size and publish the layout
+#   partition <GB>       create ESP + OS + userdata (WIPES ANDROID DATA)
+#   restore              restore the stock partition table (WIPES ALL DATA)
+#   format <os|esp|both> format the OS and/or ESP partition
+#   msc <on|off>         expose the whole UFS (sda) over USB mass storage
+#   print                print the sda partition table
+#   fixgpt               rebuild the backup GPT headers on sda..sdf
+#   backupwin <dir>      capture the Windows partition to <dir>/winbackup.wim
+#   restorewin <dir>     apply the first .wim/.esd in <dir> to the Windows partition
+#   fixvb                patch vendor_boot so AOSP ROMs boot after a permanent flash
+#
+
+PATH=/system/bin:/sbin:$PATH
+
+DISK=/dev/block/sda
+BYNAME=/dev/block/bootdevice/by-name
+GPT_BACKUP=/system/bin/gpt0
+MSC_LINK=/config/usb_gadget/g1/configs/b.1/mass_storage.0
+
+# Stock nabu layout (MB): reserved area before the ESP, ESP, and space that
+# has to stay free at the end of the disk (from the original scripts).
+ESP_START=10872
+RES_START=11222
+RES_END=7000
+MIN_OS_GB=25
+
+NABU_OS=$(cat /system/etc/nabu_variant 2>/dev/null)
+case "$NABU_OS" in
+    windows) OS_PART=win;   OS_LABEL=Windows; OS_FS=ntfs ;;
+    linux)   OS_PART=linux; OS_LABEL=Linux;   OS_FS=ext4 ;;
+    *) echo "nabu-tools: unsupported variant '$NABU_OS'"; exit 1 ;;
+esac
+
+say() { echo "$@"; }
+die() { echo "ERROR: $*"; exit 1; }
+
+# Values are pushed into the OrangeFox GUI. Only works while no threaded
+# GUI operation is running (i.e. from the 'ftls' action), so failures are
+# ignored on purpose.
+xset() { twrp xset "$1=$2" >/dev/null 2>&1 || true; }
+
+present() { [ -e "$BYNAME/$1" ]; }
+
+# bytes -> "N MB" / "N.NN GB" (decimal, like the original GUI)
+human() {
+    awk -v b="$1" 'BEGIN {
+        mb = b / 1000000
+        if (mb >= 1000) { s = sprintf("%.2f", mb / 1000); sub(/\.?0+$/, "", s); print s " GB" }
+        else printf "%d MB\n", mb
+    }'
+}
+
+disk_mb() { echo $(( $(blockdev --getsize64 $DISK) / 1000000 )); }
+
+flush() { [ -b "$1" ] && blockdev --flushbufs "$1" 2>/dev/null; }
+
+force_umount() {
+    target=$1
+    umount -lf "$target" 2>/dev/null
+    [ -e "$target" ] && real=$(readlink -f "$target") && umount -lf "$real" 2>/dev/null
+    return 0
+}
+
+stop_mtp() {
+    if getprop sys.usb.config | grep -q mtp; then
+        say "MTP is active, switching USB to ADB only..."
+        setprop sys.usb.config none
+        rm -f /config/usb_gadget/g1/configs/b.1/f* 2>/dev/null
+        setprop sys.usb.config adb
+        sleep 1
+    fi
+}
+
+msc_enabled() { [ -e "$MSC_LINK" ]; }
+
+msc_off() {
+    msc_enabled || return 0
+    say "Disabling mass storage mode..."
+    echo "" > /config/usb_gadget/g1/UDC 2>/dev/null
+    rm -f "$MSC_LINK" 2>/dev/null
+    setprop sys.usb.config none
+    sleep 1
+    if [ "$OS_PART" = win ] && present win; then
+        force_umount /win
+        ntfsfix -d "$BYNAME/win" >/dev/null 2>&1
+    fi
+    force_umount /esp
+    flush $DISK
+    echo 3 > /proc/sys/vm/drop_caches
+    setprop sys.usb.config adb
+}
+
+# Release everything that lives on sda so the partition table can change.
+release_disk() {
+    msc_off
+    stop_mtp
+    say "Unmounting partitions on $DISK..."
+    sync
+    for m in /sdcard /data /metadata /win /linux /esp; do force_umount $m; done
+    awk '$1 ~ /^\/dev\/block\/(sda|bootdevice|by-name|platform|mapper\/userdata)/ {print $2}' /proc/mounts |
+        while read -r mp; do umount -lf "$mp" 2>/dev/null; done
+    i=0
+    while [ -b /dev/block/mapper/userdata ] && [ $i -lt 20 ]; do
+        dmctl delete userdata >/dev/null 2>&1 || dmsetup remove -f userdata >/dev/null 2>&1
+        sleep 0.05
+        i=$((i + 1))
+    done
+    sync
+    flush $DISK
+}
+
+refresh_links() {
+    if [ "$1" = dualboot ]; then
+        ln -sf ${DISK}31 $BYNAME/esp
+        ln -sf ${DISK}32 $BYNAME/$OS_PART
+        ln -sf ${DISK}33 $BYNAME/userdata
+    else
+        rm -f $BYNAME/esp $BYNAME/win $BYNAME/linux
+        ln -sf ${DISK}31 $BYNAME/userdata
+    fi
+}
+
+format_esp() {
+    say "Formatting ESP..."
+    mkfs.fat -F32 -s1 "$1" -n ESPNABU
+}
+
+format_os() {
+    say "Formatting $OS_LABEL partition..."
+    if [ "$OS_FS" = ntfs ]; then
+        mkfs.ntfs -f "$1" -L WINNABU && ntfsfix "$1" >/dev/null 2>&1
+    else
+        mke2fs -t ext4 -F -L linux "$1"
+    fi
+}
+
+format_android() {
+    say "Formatting userdata (Android)..."
+    make_f2fs -f -g android "$1" || return 1
+    say "Formatting metadata..."
+    mke2fs -t ext4 -F ${DISK}19
+}
+
+fixgpt() {
+    for d in /dev/block/sd[a-f]; do
+        [ -b "$d" ] || continue
+        say "Fixing GPT on $d..."
+        printf 'x\nj\n\nk\n\nw\nY\n' | gdisk "$d" >/dev/null 2>&1
+    done
+}
+
+print_table() { parted -s $DISK unit MB print free; }
+
+# ---------------------------------------------------------------- commands
+
+cmd_info() {
+    max=$(disk_mb)
+    usable=$(( max - RES_START - RES_END ))
+    xset nabu_os "$NABU_OS"
+    xset nabu_os_label "$OS_LABEL"
+    xset nabu_max_gb "$(( usable / 1000 ))"
+    xset nabu_min_gb "$MIN_OS_GB"
+    if msc_enabled; then xset nabu_msc 1; else xset nabu_msc 0; fi
+    for p in $OS_PART esp userdata; do
+        key=$p; [ "$p" = "$OS_PART" ] && key=os
+        if present $p; then
+            xset nabu_${key}_present 1
+            xset nabu_${key}_size "$(human "$(blockdev --getsize64 $BYNAME/$p)")"
+        else
+            xset nabu_${key}_present 0
+            xset nabu_${key}_size "-"
+        fi
+    done
+}
+
+# plan <GB>: compute the layout (same maths as the original GUI)
+plan() {
+    gb=$(echo "$1" | tr -cd '0-9.')
+    max=$(disk_mb)
+    usable=$(( max - RES_START - RES_END ))
+    awk -v gb="$gb" -v usable="$usable" -v min="$MIN_OS_GB" -v rs="$RES_START" -v max="$max" 'BEGIN {
+        if (gb == "" || gb + 0 < min || gb + 0 > usable / 1000) { print "ERR"; exit }
+        os_mb = int((gb * 1000 + 1023) / 1024) * 1024
+        end_mb = os_mb + rs
+        printf "%d %.2f %.2f\n", end_mb, os_mb / 1000, (max - end_mb) / 1000
+    }'
+}
+
+cmd_plan() {
+    set -- $(plan "$1")
+    if [ "$1" = ERR ] || [ -z "$1" ]; then
+        xset nabu_plan_ok 0
+        return 1
+    fi
+    xset nabu_plan_ok 1
+    xset nabu_plan_end "$1"
+    xset nabu_plan_os "$2"
+    xset nabu_plan_android "$3"
+}
+
+cmd_partition() {
+    set -- $(plan "$1")
+    [ "$1" = ERR ] || [ -z "$1" ] && die "invalid size (allowed: $MIN_OS_GB-$(( ($(disk_mb) - RES_START - RES_END) / 1000 )) GB)"
+    end_mb=$1
+    [ -f $GPT_BACKUP ] || die "$GPT_BACKUP is missing"
+    say "$OS_LABEL: $2 GB, Android: $3 GB"
+    say ""
+    release_disk
+    say "Restoring stock partition table..."
+    sgdisk --clear --load-backup=$GPT_BACKUP $DISK || die "sgdisk failed"
+    sgdisk --resize-table 64 $DISK
+    say "Creating partitions..."
+    parted -s $DISK rm 31
+    parted -s $DISK mkpart esp fat32 ${ESP_START}MB ${RES_START}MB
+    parted -s $DISK mkpart $OS_PART $OS_FS ${RES_START}MB ${end_mb}MB
+    parted -s $DISK mkpart userdata ext4 ${end_mb}MB 100%
+    parted -s $DISK set 31 esp on
+    sync
+    sleep 1
+    refresh_links dualboot
+    format_android ${DISK}33
+    format_esp ${DISK}31
+    format_os ${DISK}32
+    sync
+    [ "$NABU_OS" = windows ] && fixgpt
+    print_table
+    say ""
+    say "Done! Reboot to recovery before using the new partitions."
+}
+
+cmd_restore() {
+    [ -f $GPT_BACKUP ] || die "$GPT_BACKUP is missing"
+    release_disk
+    say "Restoring stock partition table..."
+    sgdisk --clear --load-backup=$GPT_BACKUP $DISK || die "sgdisk failed"
+    say "Resizing userdata to the end of the disk..."
+    parted -s $DISK resizepart 31 100%
+    refresh_links stock
+    format_android ${DISK}31
+    sync
+    print_table
+    say ""
+    say "Stock layout restored. YOU MUST REBOOT NOW."
+}
+
+cmd_format() {
+    what=${1:-both}
+    do_os=0; do_esp=0
+    case "$what" in os) do_os=1 ;; esp) do_esp=1 ;; both) do_os=1; do_esp=1 ;; *) die "format: os|esp|both" ;; esac
+    [ $do_os = 1 ] && ! present $OS_PART && die "$OS_LABEL partition not found"
+    [ $do_esp = 1 ] && ! present esp && die "ESP partition not found"
+    msc_off
+    stop_mtp
+    rc=0
+    if [ $do_esp = 1 ]; then
+        force_umount /esp
+        dd if=/dev/zero of=$BYNAME/esp bs=512 count=1 >/dev/null 2>&1
+        format_esp $BYNAME/esp || rc=1
+        flush $BYNAME/esp
+    fi
+    if [ $do_os = 1 ]; then
+        force_umount /$OS_PART
+        dd if=/dev/zero of=$BYNAME/$OS_PART bs=512 count=1 >/dev/null 2>&1
+        format_os $BYNAME/$OS_PART || rc=1
+        flush $BYNAME/$OS_PART
+    fi
+    sync
+    [ $rc = 0 ] && say "Formatted successfully!" || die "formatting failed, check the output above"
+}
+
+cmd_msc() {
+    case "$1" in
+        off) msc_off; say "Done!"; return 0 ;;
+        on) ;;
+        *) die "msc: on|off" ;;
+    esac
+    msc_enabled && { say "Mass storage mode is already enabled."; return 0; }
+    release_disk
+    say "Enabling mass storage mode (whole UFS LUN 0)..."
+    setenforce 0
+    g=/config/usb_gadget/g1
+    echo 0x2717 > $g/idVendor
+    echo 0x9039 > $g/idProduct
+    echo 0xEF > $g/bDeviceClass
+    echo 0x02 > $g/bDeviceSubClass
+    echo 0x01 > $g/bDeviceProtocol
+    ln -s $g/functions/mass_storage.0 $g/configs/b.1/ 2>/dev/null
+    echo $DISK > $g/configs/b.1/mass_storage.0/lun.0/file
+    echo 0 > $g/configs/b.1/mass_storage.0/lun.0/removable
+    echo "" > $g/UDC 2>/dev/null
+    echo a600000.dwc3 > $g/UDC 2>/dev/null
+    say "Done! Disable it from the same menu before using other tools."
+}
+
+cmd_backupwin() {
+    [ "$NABU_OS" = windows ] || die "Windows variant only"
+    dir=${1:-/sdcard/winbackup}
+    present win || die "Windows partition not found"
+    mkdir -p "$dir" && touch "$dir/.test" && rm -f "$dir/.test" || die "$dir is not writable"
+    force_umount /win
+    mkdir -p /tmp/nabu-win
+    mount -t ntfs3 -o ro $BYNAME/win /tmp/nabu-win 2>/dev/null || ntfs-3g -o ro $BYNAME/win /tmp/nabu-win || die "cannot mount the Windows partition"
+    need=$(df -k /tmp/nabu-win | awk 'NR==2 {printf "%d", $3 * 0.7}')
+    have=$(df -k "$dir" | awk 'NR==2 {print $4}')
+    umount /tmp/nabu-win
+    say "Required: $(awk "BEGIN {printf \"%.2f\", $need/1e6}") GB, available: $(awk "BEGIN {printf \"%.2f\", $have/1e6}") GB"
+    [ "$have" -gt "$need" ] || die "not enough free space in $dir"
+    say "Capturing Windows to $dir/winbackup.wim (this takes a while)..."
+    wimlib capture $BYNAME/win "$dir/winbackup.wim" || die "wimlib capture failed"
+    say "Backup complete: $dir/winbackup.wim"
+}
+
+cmd_restorewin() {
+    [ "$NABU_OS" = windows ] || die "Windows variant only"
+    dir=${1:-/sdcard/winbackup}
+    present win || die "Windows partition not found"
+    img=$(find "$dir" -maxdepth 1 -type f 2>/dev/null | grep -iE '\.(esd|wim)$' | head -n1)
+    [ -f "$img" ] || die "no .wim/.esd image found in $dir"
+    need=$(wimlib info "$img" | awk '/Total Bytes/ {gsub(/[^0-9]/, ""); print}')
+    have=$(blockdev --getsize64 $BYNAME/win)
+    [ -n "$need" ] || die "cannot read the image size of $img"
+    say "Image: $img"
+    say "Partition: $(awk "BEGIN {printf \"%.2f\", $have/1e9}") GB, required: $(awk "BEGIN {printf \"%.2f\", $need/1e9}") GB"
+    [ "$have" -gt "$need" ] || die "the Windows partition is too small"
+    force_umount /win
+    mkfs.ntfs -f -Q -q -L WINNABU $BYNAME/win || die "mkfs.ntfs failed"
+    wimlib apply "$img" 1 $BYNAME/win || die "wimlib apply failed"
+    say "Restore complete."
+}
+
+case "$1" in
+    info)       cmd_info ;;
+    plan)       cmd_plan "$2" ;;
+    partition)  cmd_partition "$2" ;;
+    restore)    cmd_restore ;;
+    format)     cmd_format "$2" ;;
+    msc)        cmd_msc "$2" ;;
+    print)      print_table ;;
+    fixgpt)     msc_off; fixgpt; say "Done!" ;;
+    backupwin)  cmd_backupwin "$2" ;;
+    restorewin) cmd_restorewin "$2" ;;
+    fixvb)      /system/bin/fixvb ;;
+    *)          sed -n '/^# Usage/,/^$/p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac

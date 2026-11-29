@@ -1,0 +1,35 @@
+From 9e0670f8ca631aa1abd2c18a3bcfb22ed804c12f Mon Sep 17 00:00:00 2001
+From: FuSan21 <FuSan21@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 04:37:18 +0600
+Subject: [PATCH] gui: add device dual-boot tools entry to Advanced
+
+Shows 'Windows Tools' / 'Linux Tools' in Advanced when the device ramdisk
+defines nabu_os (via /sbin/maintainer.xml -> /sbin/nabu_variant.xml) and
+opens the maintainer page.
+---
+ gui/theme/portrait_hdpi/pages/advanced.xml | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/gui/theme/portrait_hdpi/pages/advanced.xml b/gui/theme/portrait_hdpi/pages/advanced.xml
+index bfed685..d88b43a 100644
+--- a/gui/theme/portrait_hdpi/pages/advanced.xml
++++ b/gui/theme/portrait_hdpi/pages/advanced.xml
+@@ -29,6 +29,18 @@
+ 					<icon res="partitions"/>
+ 					<action function="page">part_manage</action>
+ 				</listitem>
++				<!-- Device dual-boot tools shipped in /sbin/maintainer.xml
++				     (nabu_os is defined by the device's /sbin/nabu_variant.xml) -->
++				<listitem name="Windows Tools">
++					<condition var1="nabu_os" var2="windows"/>
++					<icon res="build"/>
++					<action function="page">maintainer</action>
++				</listitem>
++				<listitem name="Linux Tools">
++					<condition var1="nabu_os" var2="linux"/>
++					<icon res="build"/>
++					<action function="page">maintainer</action>
++				</listitem>
+ 				<listitem name="{@adb_sideload_btn}">
+ 					<icon res="devices"/>
+ 					<action function="set">fox_adb=0</action>

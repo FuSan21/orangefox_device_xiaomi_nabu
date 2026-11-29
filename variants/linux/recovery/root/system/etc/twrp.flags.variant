@@ -1,0 +1,2 @@
+/linux         ext4   /dev/block/bootdevice/by-name/linux                        flags=display="Linux";storage
+/esp           vfat   /dev/block/bootdevice/by-name/esp                          flags=fsflags=utf8;display="ESP";storage

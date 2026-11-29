@@ -1,0 +1,183 @@
+name: Build OrangeFox (nabu)
+
+on:
+  workflow_dispatch:
+    inputs:
+      variants:
+        description: "Variants to build (space separated: windows linux normal)"
+        default: "windows linux normal"
+        required: true
+      build_type:
+        description: "FOX_BUILD_TYPE"
+        type: choice
+        options: [Beta, Stable, Unofficial]
+        default: Beta
+      release:
+        description: "Publish a GitHub release (otherwise only workflow artifacts)"
+        type: boolean
+        default: true
+      prerelease:
+        description: "Mark the release as pre-release"
+        type: boolean
+        default: true
+
+concurrency:
+  group: orangefox-nabu
+  cancel-in-progress: false
+
+env:
+  MANIFEST_URL: https://gitlab.com/OrangeFox/Manifest.git
+  MANIFEST_BRANCH: fox_16.0
+  DEVICE_PATH: device/xiaomi/nabu
+  DEVICE_NAME: nabu
+  LUNCH_TARGET: twrp_nabu-bp2a-eng
+  TZ: Asia/Dhaka
+
+jobs:
+  build:
+    if: github.event.repository.owner.id == github.event.sender.id
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    permissions:
+      contents: write
+
+    steps:
+      # fox_16.0 is ~82 GB synced (+ ~30 GB out/), more than a stock runner has.
+      # Merge the root and /mnt disks into one LVM volume mounted on the workspace.
+      - name: Maximize build space
+        uses: easimon/maximize-build-space@v10
+        with:
+          root-reserve-mb: 6144
+          temp-reserve-mb: 1024
+          swap-size-mb: 16384
+          remove-dotnet: true
+          remove-android: true
+          remove-haskell: true
+          remove-codeql: true
+          remove-docker-images: true
+
+      - name: Check out device tree
+        uses: actions/checkout@v4
+        with:
+          path: device-tree
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            bc bison build-essential ccache curl flex g++-multilib gcc-multilib git git-lfs \
+            gnupg gperf imagemagick lib32readline-dev lib32z1-dev libelf-dev liblz4-tool \
+            libncurses-dev libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush \
+            python3 rsync schedtool squashfs-tools xsltproc zip zlib1g-dev cpio unzip
+          mkdir -p ~/bin
+          curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o ~/bin/repo
+          chmod a+x ~/bin/repo
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Sync OrangeFox ${{ env.MANIFEST_BRANCH }}
+        run: |
+          mkdir -p fox && cd fox
+          repo init --depth=1 --no-clone-bundle -u "$MANIFEST_URL" -b "$MANIFEST_BRANCH"
+          repo sync -c -j"$(nproc)" --no-clone-bundle --no-tags --optimized-fetch --prune
+          df -h .
+
+      - name: Add device tree and apply patches
+        working-directory: fox
+        run: |
+          rm -rf "$DEVICE_PATH"
+          mkdir -p "$(dirname "$DEVICE_PATH")"
+          cp -a ../device-tree "$DEVICE_PATH"
+          rm -rf "$DEVICE_PATH/.git"
+          bash "$DEVICE_PATH/patches/apply.sh" .
+
+      - name: Build variants
+        working-directory: fox
+        env:
+          FOX_BUILD_TYPE: ${{ inputs.build_type }}
+          VARIANTS: ${{ inputs.variants }}
+        run: |
+          set -e
+          mkdir -p ../dist
+          OUT="out/target/product/$DEVICE_NAME"
+          for variant in $VARIANTS; do
+            echo "::group::Build $variant"
+            rm -f "$OUT"/OrangeFox-*.img "$OUT"/OrangeFox-*.zip
+            (
+              export FOX_BUILD_DEVICE="$DEVICE_NAME"
+              export FOX_VARIANT="$variant"
+              export ALLOW_MISSING_DEPENDENCIES=true
+              source build/envsetup.sh
+              lunch "$LUNCH_TARGET"
+              mka bootimage -j"$(nproc)"
+            )
+            found=0
+            for f in "$OUT"/OrangeFox-*.img "$OUT"/OrangeFox-*.zip; do
+              [ -f "$f" ] || continue
+              mv "$f" ../dist/
+              found=1
+            done
+            [ "$found" = 1 ] || { echo "::error::no OrangeFox image/zip produced for $variant"; exit 1; }
+            echo "::endgroup::"
+            df -h .
+          done
+          ls -la ../dist
+
+      - name: Checksums and release notes
+        id: meta
+        working-directory: dist
+        run: |
+          sha256sum OrangeFox-* > sha256sums.txt
+          cat sha256sums.txt
+          first=$(ls OrangeFox-*.img | head -n1)
+          # OrangeFox-R12.0_windows-Beta-nabu.img -> R12.0
+          version=$(echo "$first" | sed -E 's/^OrangeFox-([^_]+)_.*/\1/')
+          stamp=$(date +%Y%m%d-%H%M)
+          echo "tag=${version}-${{ inputs.build_type }}-${stamp}" >> "$GITHUB_OUTPUT"
+          echo "name=OrangeFox ${version} ${{ inputs.build_type }} for Xiaomi Pad 5 ($(date +%Y-%m-%d))" >> "$GITHUB_OUTPUT"
+          {
+            echo "OrangeFox **${version} ${{ inputs.build_type }}** (\`${MANIFEST_BRANCH}\`) for Xiaomi Pad 5 (nabu)."
+            echo
+            echo "| Variant | Image (fastboot boot / flash) | Installer zip (flash from recovery) |"
+            echo "|---|---|---|"
+            for img in OrangeFox-*.img; do
+              base="${img%.img}"
+              variant=$(echo "$base" | sed -E 's/^OrangeFox-[^_]+_([^-]+)-.*/\1/')
+              zip="—"; [ -f "$base.zip" ] && zip="\`$base.zip\`"
+              echo "| **$variant** | \`$img\` | $zip |"
+            done
+            echo
+            echo "- **windows**: Windows dual-boot tools (Advanced → Windows Tools: partitioning, mass storage, format, WIM backup/restore, GPT fix)."
+            echo "- **linux**: Linux dual-boot tools (Advanced → Linux Tools)."
+            echo "- **normal**: plain recovery, no dual-boot tools."
+            echo
+            echo "Device tree: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/tree/${GITHUB_SHA}"
+            echo
+            echo '```'
+            cat sha256sums.txt
+            echo '```'
+          } > release-notes.md
+
+      - name: Upload artifacts (no release)
+        if: ${{ !inputs.release }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: orangefox-nabu-${{ steps.meta.outputs.tag }}
+          path: dist/*
+          compression-level: 0
+
+      - name: Publish release
+        if: ${{ inputs.release }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: ${{ steps.meta.outputs.name }}
+          body_path: dist/release-notes.md
+          prerelease: ${{ inputs.prerelease }}
+          make_latest: ${{ !inputs.prerelease }}
+          target_commitish: ${{ github.sha }}
+          files: |
+            dist/OrangeFox-*.img
+            dist/OrangeFox-*.zip
+            dist/sha256sums.txt

@@ -1,0 +1,417 @@
+<?xml version="1.0"?>
+<!--
+     Xiaomi Pad 5 (nabu) dual-boot tools for OrangeFox.
+
+     Loaded by OrangeFox through the official maintainer hook
+     (ui.xml: <xml name="/sbin/maintainer.xml" .../>); reachable from
+     Advanced -> Windows/Linux Tools and Advanced -> Other -> Custom settings.
+     All work is done by /system/bin/nabu-tools; values come back through
+     `twrp xset nabu_*` (run via the non-busy 'ftls' action).
+
+     Based on ArKT's V4 Mod Recovery tools (https://github.com/ArKT-7).
+-->
+<recovery>
+	<include>
+		<!-- per-variant: sets nabu_os / nabu_os_label -->
+		<xml name="/sbin/nabu_variant.xml"/>
+	</include>
+
+	<pages>
+		<!-- ===================================================== home -->
+		<page name="maintainer">
+			<action>
+				<action function="set">tw_back=maintainer</action>
+				<action function="set">tw_reboot_recovery=0</action>
+				<action function="set">tw_has_action2=0</action>
+				<action function="set">nabu_gb=</action>
+				<action function="ftls">nabu-tools info</action>
+			</action>
+
+			<template name="base"/>
+
+			<text style="text_ab_title">
+				<placement x="%col1_x_indent%" y="%ab_bc_y%"/>
+				<text>%nabu_os_label% Tools</text>
+			</text>
+
+			<text style="caption">
+				<placement x="%col1_x_caption%" y="%row0_a_y%"/>
+				<text>%nabu_os_label%: %nabu_os_size%   ESP: %nabu_esp_size%   Android: %nabu_userdata_size%</text>
+			</text>
+
+			<listbox style="group_list">
+				<placement x="0" y="%row1_1a_y%" w="%screen_w%" h="%bl_fullscreen_h%"/>
+
+				<listitem name="Enable mass storage (USB)">
+					<condition var1="nabu_msc" op="!=" var2="1"/>
+					<icon res="devices"/>
+					<action function="set">tw_action=terminalcommand</action>
+					<action function="set">tw_action_param=nabu-tools msc on</action>
+					<action function="set">tw_text1=Mass storage</action>
+					<action function="set">tw_text2=Exposes the whole internal storage (UFS LUN 0) to the PC.</action>
+					<action function="set">tw_text3=Android and %nabu_os_label% partitions get unmounted, MTP and ADB stop.</action>
+					<action function="set">tw_text4=Do not format anything from the PC unless you know what you are doing.</action>
+					<action function="set">tw_action_text1=Enabling mass storage...</action>
+					<action function="set">tw_complete_text1=Mass storage enabled</action>
+					<action function="set">tw_slider_text={@swipe_to_confirm}</action>
+					<action function="page">confirm_action</action>
+				</listitem>
+
+				<listitem name="Disable mass storage">
+					<condition var1="nabu_msc" var2="1"/>
+					<icon res="devices"/>
+					<action function="set">tw_action=terminalcommand</action>
+					<action function="set">tw_action_param=nabu-tools msc off</action>
+					<action function="set">tw_has_action2=1</action>
+					<action function="set">tw_action2=startmtp</action>
+					<action function="set">tw_action2_param=</action>
+					<action function="set">tw_action_text1=Disabling mass storage...</action>
+					<action function="set">tw_complete_text1=Mass storage disabled</action>
+					<action function="page">action_page</action>
+				</listitem>
+
+				<listitem name="Partition for %nabu_os_label%">
+					<icon res="partitions"/>
+					<action function="page">nabu_size</action>
+				</listitem>
+
+				<listitem name="Format %nabu_os_label% / ESP">
+					<icon res="build"/>
+					<action function="page">nabu_format</action>
+				</listitem>
+
+				<listitem name="Show partition table">
+					<icon res="overview"/>
+					<action function="set">tw_action=terminalcommand</action>
+					<action function="set">tw_action_param=nabu-tools print</action>
+					<action function="set">tw_action_text1=Partition table</action>
+					<action function="set">tw_complete_text1=Partition table of /dev/block/sda</action>
+					<action function="page">action_page</action>
+				</listitem>
+
+				<listitem name="Restore stock partitions">
+					<icon res="restart"/>
+					<action function="set">tw_action=terminalcommand</action>
+					<action function="set">tw_action_param=nabu-tools restore</action>
+					<action function="set">tw_text1=Restore stock partitions</action>
+					<action function="set">tw_text2=Removes the %nabu_os_label% and ESP partitions.</action>
+					<action function="set">tw_text3=ALL data on the device (Android and %nabu_os_label%) will be wiped.</action>
+					<action function="set">tw_text4=You must reboot right after this.</action>
+					<action function="set">tw_action_text1=Restoring stock layout...</action>
+					<action function="set">tw_complete_text1=Stock layout restored, reboot now</action>
+					<action function="set">tw_reboot_recovery=1</action>
+					<action function="set">tw_slider_text={@swipe_to_confirm}</action>
+					<action function="page">confirm_action</action>
+				</listitem>
+
+				<listitem name="Back up Windows (WIM)">
+					<condition var1="nabu_os" var2="windows"/>
+					<condition var1="nabu_os_present" var2="1"/>
+					<icon res="mount_list"/>
+					<action function="set">nabu_wim_mode=backupwin</action>
+					<action function="set">nabu_wim_dir=/sdcard/winbackup</action>
+					<action function="page">nabu_wim</action>
+				</listitem>
+
+				<listitem name="Restore Windows (WIM/ESD)">
+					<condition var1="nabu_os" var2="windows"/>
+					<condition var1="nabu_os_present" var2="1"/>
+					<icon res="mount_list"/>
+					<action function="set">nabu_wim_mode=restorewin</action>
+					<action function="set">nabu_wim_dir=/sdcard/winbackup</action>
+					<action function="page">nabu_wim</action>
+				</listitem>
+
+				<listitem name="Fix GPT backup headers">
+					<condition var1="nabu_os" var2="windows"/>
+					<icon res="wrench"/>
+					<action function="set">tw_action=terminalcommand</action>
+					<action function="set">tw_action_param=nabu-tools fixgpt</action>
+					<action function="set">tw_text1=Fix GPT</action>
+					<action function="set">tw_text2=Rebuilds the backup GPT on all UFS LUNs (sda-sdf).</action>
+					<action function="set">tw_text3=Needed after partitioning so Windows sees the disk correctly.</action>
+					<action function="set">tw_text4=</action>
+					<action function="set">tw_action_text1=Fixing GPT...</action>
+					<action function="set">tw_complete_text1=GPT fixed</action>
+					<action function="set">tw_slider_text={@swipe_to_confirm}</action>
+					<action function="page">confirm_action</action>
+				</listitem>
+
+				<listitem name="Fix vendor_boot (AOSP bootloop)">
+					<icon res="wrench"/>
+					<action function="set">tw_action=terminalcommand</action>
+					<action function="set">tw_action_param=nabu-tools fixvb</action>
+					<action function="set">tw_text1=Fix vendor_boot</action>
+					<action function="set">tw_text2=Adds the missing fstab to vendor_boot on both slots.</action>
+					<action function="set">tw_text3=Use it if an AOSP ROM bootloops after flashing this recovery to boot.</action>
+					<action function="set">tw_text4=Backups go to /sdcard/vendor_boot_a.img and _b.img.</action>
+					<action function="set">tw_action_text1=Fixing vendor_boot...</action>
+					<action function="set">tw_complete_text1=vendor_boot fixed</action>
+					<action function="set">tw_slider_text={@swipe_to_confirm}</action>
+					<action function="page">confirm_action</action>
+				</listitem>
+
+				<listitem name="{@terminal_btn}">
+					<icon res="terminal"/>
+					<action function="page">terminal</action>
+				</listitem>
+			</listbox>
+
+			<template name="gestures"/>
+
+			<action>
+				<touch key="home"/>
+				<action function="page">main</action>
+			</action>
+
+			<action>
+				<touch key="back"/>
+				<action function="page">advanced</action>
+			</action>
+		</page>
+
+		<!-- ===================================================== size -->
+		<page name="nabu_size">
+			<template name="base_ex_key"/>
+
+			<text style="text_ab_title">
+				<placement x="%col1_x_indent%" y="%ab_bc_y%"/>
+				<text>Partition for %nabu_os_label%</text>
+			</text>
+
+			<text style="text_body2_hl">
+				<placement x="%col1_x%" y="%row1_2_y%"/>
+				<text>ALL Android data will be wiped (internal storage included).</text>
+			</text>
+
+			<text style="text_body1">
+				<placement x="%col1_x%" y="%row1_3_y%"/>
+				<text>Size of the %nabu_os_label% partition in GB (%nabu_min_gb% - %nabu_max_gb%):</text>
+			</text>
+
+			<input>
+				<placement x="%col1_x%" y="%row2_2a_y%" w="%input_w%" h="%input_height%"/>
+				<text>%nabu_gb%</text>
+				<data name="nabu_gb"/>
+				<restrict minlen="1" maxlen="6" allow="0123456789."/>
+				<actions>
+					<action function="set">nabu_plan_ok=0</action>
+					<action function="ftls">nabu-tools plan %nabu_gb%</action>
+					<action function="page">nabu_plan</action>
+				</actions>
+			</input>
+
+			<fill color="%accent%">
+				<placement x="%col1_x%" y="%row2_3a_y%" w="%input_w%" h="%input_line_height%" placement="1"/>
+			</fill>
+
+			<template name="gestures_key"/>
+
+			<action>
+				<touch key="home"/>
+				<action function="page">main</action>
+			</action>
+
+			<action>
+				<touch key="back"/>
+				<action function="page">maintainer</action>
+			</action>
+		</page>
+
+		<!-- dispatcher: valid size -> confirm_action, otherwise error -->
+		<page name="nabu_plan">
+			<action>
+				<condition var1="nabu_plan_ok" var2="1"/>
+				<action function="set">tw_back=maintainer</action>
+				<action function="set">tw_action=terminalcommand</action>
+				<action function="set">tw_action_param=nabu-tools partition %nabu_gb%</action>
+				<action function="set">tw_text1=Partition for %nabu_os_label%</action>
+				<action function="set">tw_text2=%nabu_os_label%: %nabu_plan_os% GB    Android: %nabu_plan_android% GB</action>
+				<action function="set">tw_text3=Android data and internal storage will be wiped. This cannot be undone.</action>
+				<action function="set">tw_text4=Reboot to recovery afterwards.</action>
+				<action function="set">tw_action_text1=Partitioning...</action>
+				<action function="set">tw_complete_text1=Partitioning done, reboot to recovery</action>
+				<action function="set">tw_reboot_recovery=1</action>
+				<action function="set">tw_slider_text={@swipe_to_confirm}</action>
+				<action function="page">confirm_action</action>
+			</action>
+
+			<template name="base"/>
+
+			<text style="text_ab_title">
+				<placement x="%col1_x_indent%" y="%ab_bc_y%"/>
+				<text>Partition for %nabu_os_label%</text>
+			</text>
+
+			<text style="text_body2_hl">
+				<condition var1="nabu_plan_ok" op="!=" var2="1"/>
+				<placement x="%col1_x%" y="%row1_2_y%"/>
+				<text>Invalid size: %nabu_gb%</text>
+			</text>
+
+			<text style="text_body1">
+				<condition var1="nabu_plan_ok" op="!=" var2="1"/>
+				<placement x="%col1_x%" y="%row1_3_y%"/>
+				<text>Enter a value between %nabu_min_gb% and %nabu_max_gb% GB.</text>
+			</text>
+
+			<button style="btn_raised">
+				<placement x="%center_x%" y="%row_btn2_y%" placement="4"/>
+				<text>{@back_btn=Back}</text>
+				<action function="page">nabu_size</action>
+			</button>
+
+			<template name="gestures"/>
+
+			<action>
+				<touch key="back"/>
+				<action function="page">nabu_size</action>
+			</action>
+		</page>
+
+		<!-- =================================================== format -->
+		<page name="nabu_format">
+			<action>
+				<action function="set">tw_back=maintainer</action>
+			</action>
+
+			<template name="base"/>
+
+			<text style="text_ab_title">
+				<placement x="%col1_x_indent%" y="%ab_bc_y%"/>
+				<text>Format</text>
+			</text>
+
+			<listbox style="group_list">
+				<placement x="0" y="%ab_h%" w="%screen_w%" h="%bl_fullscreen_h%"/>
+
+				<listitem name="%nabu_os_label% and ESP">
+					<condition var1="nabu_os_present" var2="1"/>
+					<condition var1="nabu_esp_present" var2="1"/>
+					<icon res="build"/>
+					<action function="set">nabu_fmt=both</action>
+					<action function="set">nabu_fmt_label=%nabu_os_label% and ESP</action>
+					<action function="page">nabu_format_confirm</action>
+				</listitem>
+
+				<listitem name="%nabu_os_label% only (%nabu_os_size%)">
+					<condition var1="nabu_os_present" var2="1"/>
+					<icon res="build"/>
+					<action function="set">nabu_fmt=os</action>
+					<action function="set">nabu_fmt_label=%nabu_os_label%</action>
+					<action function="page">nabu_format_confirm</action>
+				</listitem>
+
+				<listitem name="ESP only (%nabu_esp_size%)">
+					<condition var1="nabu_esp_present" var2="1"/>
+					<icon res="build"/>
+					<action function="set">nabu_fmt=esp</action>
+					<action function="set">nabu_fmt_label=ESP</action>
+					<action function="page">nabu_format_confirm</action>
+				</listitem>
+
+				<listitem name="No %nabu_os_label%/ESP partitions found, partition first">
+					<condition var1="nabu_os_present" op="!=" var2="1"/>
+					<condition var1="nabu_esp_present" op="!=" var2="1"/>
+					<icon res="partitions"/>
+					<action function="page">nabu_size</action>
+				</listitem>
+			</listbox>
+
+			<template name="gestures"/>
+
+			<action>
+				<touch key="home"/>
+				<action function="page">main</action>
+			</action>
+
+			<action>
+				<touch key="back"/>
+				<action function="page">maintainer</action>
+			</action>
+		</page>
+
+		<page name="nabu_format_confirm">
+			<action>
+				<action function="set">tw_action=terminalcommand</action>
+				<action function="set">tw_action_param=nabu-tools format %nabu_fmt%</action>
+				<action function="set">tw_text1=Format %nabu_fmt_label%</action>
+				<action function="set">tw_text2=Everything on %nabu_fmt_label% will be erased.</action>
+				<action function="set">tw_text3=Android data is not touched.</action>
+				<action function="set">tw_text4={@format_data_undo=This cannot be undone.}</action>
+				<action function="set">tw_action_text1=Formatting %nabu_fmt_label%...</action>
+				<action function="set">tw_complete_text1=%nabu_fmt_label% formatted</action>
+				<action function="set">tw_has_action2=1</action>
+				<action function="set">tw_action2=startmtp</action>
+				<action function="set">tw_action2_param=</action>
+				<action function="set">tw_slider_text={@swipe_to_confirm}</action>
+				<action function="page">confirm_action</action>
+			</action>
+		</page>
+
+		<!-- ============================================ Windows WIM -->
+		<page name="nabu_wim">
+			<template name="base_ex_key"/>
+
+			<text style="text_ab_title">
+				<condition var1="nabu_wim_mode" var2="backupwin"/>
+				<placement x="%col1_x_indent%" y="%ab_bc_y%"/>
+				<text>Back up Windows</text>
+			</text>
+
+			<text style="text_ab_title">
+				<condition var1="nabu_wim_mode" var2="restorewin"/>
+				<placement x="%col1_x_indent%" y="%ab_bc_y%"/>
+				<text>Restore Windows</text>
+			</text>
+
+			<text style="text_body1">
+				<condition var1="nabu_wim_mode" var2="backupwin"/>
+				<placement x="%col1_x%" y="%row1_2_y%"/>
+				<text>Folder to save winbackup.wim to:</text>
+			</text>
+
+			<text style="text_body1">
+				<condition var1="nabu_wim_mode" var2="restorewin"/>
+				<placement x="%col1_x%" y="%row1_2_y%"/>
+				<text>Folder with the .wim/.esd image (the Windows partition gets formatted):</text>
+			</text>
+
+			<input>
+				<placement x="%col1_x%" y="%row2_2a_y%" w="%input_w%" h="%input_height%"/>
+				<text>%nabu_wim_dir%</text>
+				<data name="nabu_wim_dir"/>
+				<restrict minlen="1" maxlen="128"/>
+				<actions>
+					<action function="set">tw_back=maintainer</action>
+					<action function="set">tw_action=terminalcommand</action>
+					<action function="set">tw_action_param=nabu-tools %nabu_wim_mode% '%nabu_wim_dir%'</action>
+					<action function="set">tw_text1=Windows image</action>
+					<action function="set">tw_text2=%nabu_wim_dir%</action>
+					<action function="set">tw_text3=This can take a long time, keep the device charged.</action>
+					<action function="set">tw_text4=</action>
+					<action function="set">tw_action_text1=Working...</action>
+					<action function="set">tw_complete_text1=Done</action>
+					<action function="set">tw_slider_text={@swipe_to_confirm}</action>
+					<action function="page">confirm_action</action>
+				</actions>
+			</input>
+
+			<fill color="%accent%">
+				<placement x="%col1_x%" y="%row2_3a_y%" w="%input_w%" h="%input_line_height%" placement="1"/>
+			</fill>
+
+			<template name="gestures_key"/>
+
+			<action>
+				<touch key="home"/>
+				<action function="page">main</action>
+			</action>
+
+			<action>
+				<touch key="back"/>
+				<action function="page">maintainer</action>
+			</action>
+		</page>
+	</pages>
+</recovery>
