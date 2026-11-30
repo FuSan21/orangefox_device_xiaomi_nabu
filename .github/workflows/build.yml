@@ -1,3 +1,5 @@
+# Builds the selected OrangeFox variants for nabu in one job (single fox_16.0
+# sync) and publishes them together as one GitHub release.
 name: Build OrangeFox (nabu)
 
 on:
