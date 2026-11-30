@@ -57,7 +57,7 @@ Windows/Linux Tools → *Fix vendor_boot*.
 - **One tree instead of three branches** (`mod-windows`, `mod-linux`, `mod-normal`).
 - **Decryption fix.** persist is mounted at `/mnt/vendor/persist` early, so `qseecomd`/gatekeeper
   can reach TrustZone secure storage. Without it, pattern/PIN decryption hangs on recent ROMs.
-- **Smooth scrolling.** The big CPU clusters run the `performance` governor while in recovery.
+- **Smooth scrolling.** `schedtune.boost` is raised while in recovery, so `schedutil` clocks up quickly for busy tasks.
   The 1600×2560 UI is rendered in software on one thread.
 - **Smaller image.** The boot image isn't padded to 128 MiB (`avbtool --dynamic_partition_size`).
 

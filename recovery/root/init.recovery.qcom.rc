@@ -26,10 +26,10 @@ on fs
 on boot
     start health-hal-2-1
     setprop sys.usb.config adb
-    # The GUI renders 1600x2560 in software on one thread; keep the gold and
-    # prime clusters at max clock so scrolling stays smooth.
-    write /sys/devices/system/cpu/cpufreq/policy4/scaling_governor performance
-    write /sys/devices/system/cpu/cpufreq/policy7/scaling_governor performance
+    # The GUI renders 1600x2560 in software on one thread. Recovery has no
+    # PowerHAL touch boost (and this kernel lacks cpu-boost), so bias schedutil
+    # towards higher clocks for busy tasks; cores still clock down when idle.
+    write /dev/stune/schedtune.boost 40
 
 #drops VINTF fragments TWRP did not ship (they hang TWRP on splash via a keystore2 crash loop)
 service clean_vintf /system/bin/sh /system/bin/clean_vintf.sh
