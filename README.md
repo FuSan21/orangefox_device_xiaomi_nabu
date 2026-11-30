@@ -10,7 +10,7 @@ One tree builds all three variants. Each variant comes as an `.img` and an insta
 |-----------|--------------|
 | `windows` | Advanced → **Windows Tools**: partition for Windows, USB mass storage, format Windows/ESP, partition table, restore stock layout, WIM backup/restore, GPT fix, vendor_boot fix. Windows + ESP show up in Mount/Backup. |
 | `linux`   | Advanced → **Linux Tools**: the same tools for an ext4 `linux` partition (plus `lon-chroot` in the terminal). |
-| `normal`  | Plain OrangeFox (plus `lpmake`, `otaripper`, `pv`). |
+| `normal`  | Plain OrangeFox, no dual-boot tools or extra partitions. |
 
 Release assets: `OrangeFox-R12.0_<variant>-<type>-nabu.img` (`fastboot boot` / flash),
 `OrangeFox-R12.0_<variant>-<type>-nabu.zip` (flash from recovery), `sha256sums.txt`.
@@ -33,10 +33,11 @@ Release assets: `OrangeFox-R12.0_<variant>-<type>-nabu.img` (`fastboot boot` / f
 
 ```
 recovery/root/            common ramdisk (decrypt blobs, firmware, fixvb, init)
-variants/dualboot/        nabu-tools, maintainer.xml, parted/sgdisk/gdisk/dmctl, stock GPT
+variants/dualboot/        nabu-tools, maintainer.xml, parted/sgdisk/gdisk, stock GPT
 variants/windows/         Windows scripts, wimlib, ntfs tools, GPT backups, /win + /esp
 variants/linux/           Linux scripts, lon-chroot, /linux + /esp
-variants/normal/          lpmake, otaripper, pv
+variants/normal/          variant marker only
+variants/prune.sh         drops files of other variants when several are built from one out/
 patches/                  patches for the OrangeFox sources (+ apply.sh)
 ```
 

@@ -4,25 +4,29 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 
-LOCAL_PATH := device/xiaomi/nabu
+NABU_PATH := device/xiaomi/nabu
 
 # ==================================================
 # == Build variant (windows / linux / normal) ==
 # ==================================================
 # Picked from FOX_VARIANT (exported by vendorsetup.sh or CI).
-# Each variant adds its own tools on top of the common ramdisk from
-# variants/<name>/recovery/root (copied after recovery/root, so it wins).
-# windows + linux also share variants/dualboot (nabu-tools, GUI pages,
-# partitioning binaries and the stock GPT backup).
+# Ramdisk overlays are copied in order, later ones win:
+#   recovery/root                 common to every variant
+#   variants/dualboot             windows + linux (nabu-tools, GUI pages, partition tools)
+#   variants/<variant>            variant specific
+# Setting TARGET_RECOVERY_DEVICE_DIRS replaces the default device dir, so the
+# device dir itself has to be listed first. Use := so paths expand right now.
 NABU_VARIANT := $(strip $(FOX_VARIANT))
 ifeq ($(filter windows linux normal,$(NABU_VARIANT)),)
     $(warning nabu: FOX_VARIANT='$(FOX_VARIANT)' is not windows/linux/normal, using 'windows')
     NABU_VARIANT := windows
 endif
+NABU_RECOVERY_DIRS := $(NABU_PATH)
 ifneq ($(filter windows linux,$(NABU_VARIANT)),)
-    TARGET_RECOVERY_DEVICE_DIRS += $(LOCAL_PATH)/variants/dualboot
+    NABU_RECOVERY_DIRS += $(NABU_PATH)/variants/dualboot
 endif
-TARGET_RECOVERY_DEVICE_DIRS += $(LOCAL_PATH)/variants/$(NABU_VARIANT)
+NABU_RECOVERY_DIRS += $(NABU_PATH)/variants/$(NABU_VARIANT)
+TARGET_RECOVERY_DEVICE_DIRS := $(strip $(TARGET_RECOVERY_DEVICE_DIRS) $(NABU_RECOVERY_DIRS))
 
 # ==================================================
 # == Product Inheritance ==
@@ -33,7 +37,7 @@ $(call inherit-product, $(SRC_TARGET_DIR)/product/developer_gsi_keys.mk)
 
 PRODUCT_SHIPPING_API_LEVEL := 30
 PRODUCT_USE_DYNAMIC_PARTITIONS := true
-PRODUCT_SOONG_NAMESPACES += $(LOCAL_PATH)
+PRODUCT_SOONG_NAMESPACES += $(NABU_PATH)
 
 # ==================================================
 # == A/B ==

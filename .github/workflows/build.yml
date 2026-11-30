@@ -100,10 +100,10 @@ jobs:
         run: |
           set -e
           mkdir -p ../dist
-          OUT="out/target/product/$DEVICE_NAME"
+          PRODUCT_DIR="out/target/product/$DEVICE_NAME"
           for variant in $VARIANTS; do
             echo "::group::Build $variant"
-            rm -f "$OUT"/OrangeFox-*.img "$OUT"/OrangeFox-*.zip
+            rm -f "$PRODUCT_DIR"/OrangeFox-*.img "$PRODUCT_DIR"/OrangeFox-*.zip
             (
               export FOX_BUILD_DEVICE="$DEVICE_NAME"
               export FOX_VARIANT="$variant"
@@ -113,7 +113,7 @@ jobs:
               mka bootimage -j"$(nproc)"
             )
             found=0
-            for f in "$OUT"/OrangeFox-*.img "$OUT"/OrangeFox-*.zip; do
+            for f in "$PRODUCT_DIR"/OrangeFox-*.img "$PRODUCT_DIR"/OrangeFox-*.zip; do
               [ -f "$f" ] || continue
               mv "$f" ../dist/
               found=1

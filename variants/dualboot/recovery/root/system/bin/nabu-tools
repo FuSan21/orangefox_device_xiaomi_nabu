@@ -309,7 +309,7 @@ cmd_backupwin() {
     mkdir -p "$dir" && touch "$dir/.test" && rm -f "$dir/.test" || die "$dir is not writable"
     force_umount /win
     mkdir -p /tmp/nabu-win
-    mount -t ntfs3 -o ro $BYNAME/win /tmp/nabu-win 2>/dev/null || ntfs-3g -o ro $BYNAME/win /tmp/nabu-win || die "cannot mount the Windows partition"
+    mount.ntfs -o ro $BYNAME/win /tmp/nabu-win || die "cannot mount the Windows partition"
     need=$(df -k /tmp/nabu-win | awk 'NR==2 {printf "%d", $3 * 0.7}')
     have=$(df -k "$dir" | awk 'NR==2 {print $4}')
     umount /tmp/nabu-win

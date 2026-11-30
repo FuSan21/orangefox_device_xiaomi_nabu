@@ -178,8 +178,6 @@ TWRP_INCLUDE_LOGCAT := true
 # == OrangeFox ==
 # ==================================================
 OF_MAINTAINER := FuSan21
-OF_AB_DEVICE := 1
-OF_VIRTUAL_AB_DEVICE := 1
 OF_USE_DMCTL := 1
 OF_ENABLE_LPTOOLS := 1
 OF_ENABLE_ALL_PARTITION_TOOLS := 1
@@ -197,9 +195,11 @@ OF_NO_TREBLE_COMPATIBILITY_CHECK := 1
 # ==================================================
 # == Ramdisk fix-ups (run after the recovery root is assembled) ==
 # ==================================================
-# 1. Append the variant's extra partitions (Windows/ESP or Linux/ESP) to twrp.flags.
-# 2. The mod scripts use '#!/sbin/bash'; point it at the Fox bash.
+# 1. Drop files left behind by a previously built variant (shared out/ dir).
+# 2. Append the variant's extra partitions (Windows/ESP or Linux/ESP) to twrp.flags.
+# 3. The mod scripts use '#!/sbin/bash'; point it at the Fox bash.
 BOARD_RECOVERY_IMAGE_PREPARE += \
+    bash $(DEVICE_PATH)/variants/prune.sh $(TARGET_RECOVERY_ROOT_OUT) $(TARGET_RECOVERY_DEVICE_DIRS); \
     if [ -f $(TARGET_RECOVERY_ROOT_OUT)/system/etc/twrp.flags.variant ]; then \
         cat $(TARGET_RECOVERY_ROOT_OUT)/system/etc/twrp.flags.variant >> $(TARGET_RECOVERY_ROOT_OUT)/system/etc/twrp.flags; \
         rm -f $(TARGET_RECOVERY_ROOT_OUT)/system/etc/twrp.flags.variant; \
