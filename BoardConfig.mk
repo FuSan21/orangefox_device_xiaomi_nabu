@@ -51,8 +51,8 @@ TARGET_PREBUILT_KERNEL := $(DEVICE_PATH)/prebuilt/kernel
 BOARD_BOOT_HEADER_VERSION := 3
 BOARD_KERNEL_IMAGE_NAME := Image
 BOARD_MKBOOTIMG_ARGS += --header_version $(BOARD_BOOT_HEADER_VERSION)
-BOARD_KERNEL_CMDLINE += androidboot.selinux=permissive
-BOARD_KERNEL_CMDLINE += androidboot.fastboot=1
+# No BOARD_KERNEL_CMDLINE: with recovery-as-boot and header v3 the build only
+# passes "twrpfastboot=1"; the rest of the cmdline comes from vendor_boot.
 
 # ==================================================
 # == AVB ==
@@ -198,7 +198,11 @@ OF_NO_TREBLE_COMPATIBILITY_CHECK := 1
 # 1. Drop files left behind by a previously built variant (shared out/ dir).
 # 2. Append the variant's extra partitions (Windows/ESP or Linux/ESP) to twrp.flags.
 # 3. The mod scripts use '#!/sbin/bash'; point it at the Fox bash.
+# 4. Drop bootctrl's own rc and device-type VINTF fragment (in /system it breaks
+#    the framework manifest); init.recovery.qcom.rc and nabu-bootctrl.xml replace them.
 BOARD_RECOVERY_IMAGE_PREPARE += \
+    rm -f $(TARGET_RECOVERY_ROOT_OUT)/system/etc/vintf/manifest/boot-service.qti.xml \
+          $(TARGET_RECOVERY_ROOT_OUT)/system/etc/init/android.hardware.boot-service.qti.recovery.rc; \
     bash $(DEVICE_PATH)/variants/prune.sh $(TARGET_RECOVERY_ROOT_OUT) $(TARGET_RECOVERY_DEVICE_DIRS); \
     if [ -f $(TARGET_RECOVERY_ROOT_OUT)/system/etc/twrp.flags.variant ]; then \
         cat $(TARGET_RECOVERY_ROOT_OUT)/system/etc/twrp.flags.variant >> $(TARGET_RECOVERY_ROOT_OUT)/system/etc/twrp.flags; \

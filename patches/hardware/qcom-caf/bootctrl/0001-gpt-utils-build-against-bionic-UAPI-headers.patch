@@ -1,0 +1,27 @@
+From 2b9e108fe14e428148acfdcabaead6110f02ffd1 Mon Sep 17 00:00:00 2001
+From: FuSan21 <FuSan21@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 11:49:10 +0600
+Subject: [PATCH] gpt-utils: build against bionic UAPI headers
+
+Devices with a prebuilt kernel have no kernel source for TWRP's
+generated_kernel_headers; the BSG path only needs scsi/scsi_bsg_ufs.h,
+which bionic already ships.
+---
+ gpt-utils/Android.bp | 1 -
+ 1 file changed, 1 deletion(-)
+
+diff --git a/gpt-utils/Android.bp b/gpt-utils/Android.bp
+index eabb040..19cbe46 100644
+--- a/gpt-utils/Android.bp
++++ b/gpt-utils/Android.bp
+@@ -6,7 +6,6 @@
+ cc_library {
+     name: "libgptutils.qti",
+     export_include_dirs: ["."],
+-    header_libs: ["generated_kernel_headers"],
+     recovery_available: true,
+     shared_libs: [
+         "libcutils",
+-- 
+2.43.0
+

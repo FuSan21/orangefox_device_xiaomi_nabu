@@ -21,15 +21,24 @@ on fs
     # Set fscklog permission
     chown root system /dev/fscklogs/log
     chmod 0770 /dev/fscklogs/log
-    start boot-hal-1-1
+    start nabu-bootctl
 
 on boot
     start health-hal-2-1
     setprop sys.usb.config adb
-    # The GUI renders 1600x2560 in software on one thread. Recovery has no
-    # PowerHAL touch boost (and this kernel lacks cpu-boost), so bias schedutil
-    # towards higher clocks for busy tasks; cores still clock down when idle.
+    # No touch boost in recovery: raise schedutil clocks so the software-rendered
+    # 1600x2560 GUI scrolls smoothly (idle cores sit near 1.5 GHz as a result).
     write /dev/stune/schedtune.boost 40
+
+# AIDL boot control from hardware/qcom-caf/bootctrl. Replaces the module's own
+# rc (class early_hal, never started in recovery; hal_bootctl_default has no
+# recovery sepolicy, so it can't reach servicemanager).
+service nabu-bootctl /system/bin/hw/android.hardware.boot-service.qti.recovery
+    user root
+    group root
+    disabled
+    seclabel u:r:recovery:s0
+    interface aidl android.hardware.boot.IBootControl/default
 
 #drops VINTF fragments TWRP did not ship (they hang TWRP on splash via a keystore2 crash loop)
 service clean_vintf /system/bin/sh /system/bin/clean_vintf.sh

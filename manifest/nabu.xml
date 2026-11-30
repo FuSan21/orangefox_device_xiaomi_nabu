@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Extra projects for the nabu OrangeFox build.
+     Copy to <fox_16.0>/.repo/local_manifests/ before `repo sync`. -->
+<manifest>
+  <remote name="github" fetch="https://github.com" />
+  <!-- Qualcomm boot control HAL (android.hardware.boot-service.qti.recovery) -->
+  <project path="hardware/qcom-caf/bootctrl" name="LineageOS/android_hardware_qcom_bootctrl"
+           remote="github" revision="lineage-23.0-caf" clone-depth="1" />
+</manifest>

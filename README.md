@@ -59,6 +59,8 @@ Windows/Linux Tools → *Fix vendor_boot*.
   can reach TrustZone secure storage. Without it, pattern/PIN decryption hangs on recent ROMs.
 - **Smooth scrolling.** `schedtune.boost` is raised while in recovery, so `schedutil` clocks up quickly for busy tasks.
   The 1600×2560 UI is rendered in software on one thread.
+- **Boot control HAL built from source** ([LineageOS bootctrl](https://github.com/LineageOS/android_hardware_qcom_bootctrl)).
+  The ROM's vendor HAL doesn't load against the Android 16 recovery, which breaks slot switching and ROM flashing.
 - **Smaller image.** The boot image isn't padded to 128 MiB (`avbtool --dynamic_partition_size`).
 
 ## Building
@@ -76,6 +78,9 @@ About 85 GB for the source plus 30 GB for `out/`.
 ```bash
 mkdir -p ~/fox_16.0 && cd ~/fox_16.0
 repo init --depth=1 -u https://gitlab.com/OrangeFox/Manifest.git -b fox_16.0
+mkdir -p .repo/local_manifests
+curl -fsSL https://raw.githubusercontent.com/FuSan21/orangefox_device_xiaomi_nabu/fox_16.0/manifest/nabu.xml \
+  -o .repo/local_manifests/nabu.xml   # adds hardware/qcom-caf/bootctrl
 repo sync -c -j$(nproc) --no-clone-bundle --no-tags
 
 git clone https://github.com/FuSan21/orangefox_device_xiaomi_nabu device/xiaomi/nabu
@@ -94,13 +99,14 @@ To build another variant, change `FOX_VARIANT` and run `mka bootimage` again in 
 ### Tree layout
 
 ```
-recovery/root/        shared ramdisk: init, decrypt blobs (keymaster 4.1, gatekeeper, qseecomd), firmware, fixvb
+recovery/root/        shared ramdisk: init, decrypt blobs (keymaster 4.1, gatekeeper, qseecomd), firmware, fixvb, otaripper, pv
 variants/dualboot/    windows + linux: nabu-tools, maintainer.xml, parted, sgdisk, gdisk, stock GPT backup
 variants/windows/     Windows scripts, wimlib, ntfsfix/ntfsresize, GPT backups of all LUNs, /win + /esp
 variants/linux/       Linux scripts, lon-chroot, /linux + /esp
 variants/normal/      variant marker only
 variants/prune.sh     removes another variant's files when several are built from one out/
 patches/              patches for the OrangeFox sources, applied by patches/apply.sh
+manifest/nabu.xml     local manifest with the extra projects (bootctrl)
 ```
 
 ## Credits

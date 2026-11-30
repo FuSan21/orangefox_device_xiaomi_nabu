@@ -82,6 +82,8 @@ jobs:
         run: |
           mkdir -p fox && cd fox
           repo init --depth=1 --no-clone-bundle -u "$MANIFEST_URL" -b "$MANIFEST_BRANCH"
+          mkdir -p .repo/local_manifests
+          cp ../device-tree/manifest/nabu.xml .repo/local_manifests/
           repo sync -c -j"$(nproc)" --no-clone-bundle --no-tags --optimized-fetch --prune
           df -h .
 

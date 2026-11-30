@@ -51,6 +51,14 @@ PRODUCT_PACKAGES_DEBUG += \
     bootctl \
     update_engine_client
 
+# Boot control HAL (slot switching, update_engine). The ROM's vendor HIDL impl
+# can't load against the A16 recovery's libbase, so build the AIDL one from
+# hardware/qcom-caf/bootctrl (see manifest/nabu.xml). Service: nabu-bootctl in
+# init.recovery.qcom.rc; VINTF: recovery/root/.../nabu-bootctrl.xml.
+PRODUCT_SOONG_NAMESPACES += hardware/qcom-caf/bootctrl
+PRODUCT_PACKAGES += \
+    android.hardware.boot-service.qti.recovery
+
 # ==================================================
 # == Fastbootd ==
 # ==================================================
