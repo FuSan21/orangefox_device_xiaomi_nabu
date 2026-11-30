@@ -94,14 +94,31 @@ jobs:
           rm -rf "$DEVICE_PATH/.git"
           bash "$DEVICE_PATH/patches/apply.sh" .
 
+      # ccache must live inside out/: the build sandbox mounts / read-only.
+      - name: Restore ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: fox/out/.ccache
+          key: ccache-${{ env.MANIFEST_BRANCH }}-${{ github.run_id }}
+          restore-keys: ccache-${{ env.MANIFEST_BRANCH }}-
+
       - name: Build variants
         working-directory: fox
         env:
           FOX_BUILD_TYPE: ${{ inputs.build_type }}
           VARIANTS: ${{ inputs.variants }}
+          USE_CCACHE: 1
+          CCACHE_EXEC: /usr/bin/ccache
+          CCACHE_MAXSIZE: 6G
+          CCACHE_COMPRESS: 1
+          # fresh checkout every run: compare compilers by content, not mtime
+          CCACHE_COMPILERCHECK: content
+          CCACHE_SLOPPINESS: time_macros,include_file_mtime,include_file_ctime,file_stat_matches
         run: |
           set -e
-          mkdir -p ../dist
+          export CCACHE_DIR="$PWD/out/.ccache" CCACHE_BASEDIR="$PWD"
+          mkdir -p "$CCACHE_DIR" ../dist
+          ccache -z
           PRODUCT_DIR="out/target/product/$DEVICE_NAME"
           for variant in $VARIANTS; do
             echo "::group::Build $variant"
@@ -125,6 +142,15 @@ jobs:
             df -h .
           done
           ls -la ../dist
+          ccache -s
+
+      # Saved even when the build fails, so the next run still gets the objects.
+      - name: Save ccache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: fox/out/.ccache
+          key: ccache-${{ env.MANIFEST_BRANCH }}-${{ github.run_id }}
 
       - name: Checksums and release notes
         id: meta
